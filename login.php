@@ -1,14 +1,10 @@
 <?php 
-// Инициализация сессии
 session_start();
-
-// Подключение к базе данных
 require 'db.php';
 
-$msg = ''; // Сообщение об ошибке (если будет)
+$msg = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    // Функция для извлечения JSON-данных из тела запроса
     function getJsonInput(): ?array {
         $ct = $_SERVER['CONTENT_TYPE'] ?? '';
         if (stripos($ct, 'application/json') === 0) {
@@ -19,35 +15,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         return null;
     }
 
-    $json = getJsonInput(); // Попытка получить данные из JSON
-    $isAJAX = $json !== null; // Флаг, был ли запрос AJAX
-    $input = $json ?? $_POST; // Использовать JSON или POST-данные
+    $json = getJsonInput();
+    $isAJAX = $json !== null;
+    $input = $json ?? $_POST;
 
-    // Поиск пользователя по логину
-    $stmt = $pdo->prepare("SELECT id, password_hash FROM users WHERE username = :user");
-    $stmt->execute([':user' => $input['username']]);
-    $user = $stmt->fetch(PDO::FETCH_ASSOC);
+    // Поддержка как email, так и старого поля username
+    $email = trim($input['email'] ?? $input['username'] ?? '');
+    $password = $input['password'] ?? '';
 
-    // Проверка пароля и установка сессии
-    if ($user && password_verify($input['password'], $user['password_hash'])) {
-        $_SESSION['user_id'] = $user['id'];
-        setcookie("username", $input['username'], time() + 3600, '/'); // Установка cookie на 1 час
-        header('Location: /project/edit.php'); 
-        exit;
-    } else {
-        $msg = 'Неверный логин или пароль.';
-        // Ответ в формате JSON при AJAX-запросе
+    if ($email === '' || $password === '') {
+        $msg = 'Заполните email и пароль';
         if ($isAJAX) {
-            echo json_encode([
-                'success' => false,
-                'error' => $msg
-            ]);
+            echo json_encode(['success' => false, 'error' => $msg]);
             exit;
+        }
+    } else {
+        $stmt = $pdo->prepare("SELECT id, password_hash FROM users WHERE email = :email");
+        $stmt->execute([':email' => $email]);
+        $user = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if ($user && password_verify($password, $user['password_hash'])) {
+            $_SESSION['user_id'] = $user['id'];
+            // Получаем application_id для дальнейшего редактирования
+            $stmtApp = $pdo->prepare("SELECT application_id FROM users WHERE id = ?");
+            $stmtApp->execute([$user['id']]);
+            $app = $stmtApp->fetch(PDO::FETCH_ASSOC);
+            if ($app) {
+                $_SESSION['application_id'] = $app['application_id'];
+            }
+            setcookie("username", $email, time() + 3600, '/');
+            header('Location: /project/edit.php');
+            exit;
+        } else {
+            $msg = 'Неверный email или пароль.';
+            if ($isAJAX) {
+                echo json_encode(['success' => false, 'error' => $msg]);
+                exit;
+            }
         }
     }
 }
 ?>
-
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -65,8 +73,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <div class="error-message"><?= htmlspecialchars($msg) ?></div>
       <?php endif; ?>
       <div class="form-group">
-        <label for="username" class="form-label">Логин:</label>
-        <input type="text" id="username" name="username" required class="form-input">
+        <label for="email" class="form-label">Email (логин):</label>
+        <input type="email" id="email" name="email" required class="form-input">
       </div>
       <div class="form-group">
         <label for="password" class="form-label">Пароль:</label>
@@ -85,5 +93,4 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </form>
   </div>
 </body>
-
 </html>

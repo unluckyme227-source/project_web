@@ -127,75 +127,61 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // --- Нет ошибок – сохраняем ---
     try {
-        $pdo->beginTransaction();
+    $pdo->beginTransaction();
 
-        // 1. Вставляем в application
-        // Если в таблице application нет колонок phone, dob, gender, bio – уберите их из запроса
-        $stmtApp = $pdo->prepare("
-            INSERT INTO application (name, email, phone, dob, gender, bio, created_at)
-            VALUES (:name, :email, :phone, :dob, :gender, :bio, NOW())
-        ");
-        $stmtApp->execute([
-            ':name'   => $input['name'],
-            ':email'  => $input['email'],
-            ':phone'  => $input['phone'],
-            ':dob'    => $input['dob'],
-            ':gender' => $input['gender'],
-            ':bio'    => $input['bio'] ?? ''
-        ]);
-        $appId = $pdo->lastInsertId();
+    // 1. Вставка заявки
+    $stmtApp = $pdo->prepare("
+        INSERT INTO application (name, email, phone, dob, gender, bio, created_at)
+        VALUES (:name, :email, :phone, :dob, :gender, :bio, NOW())
+    ");
+    $stmtApp->execute([
+        ':name'   => $input['name'],
+        ':email'  => $input['email'],
+        ':phone'  => $input['phone'],
+        ':dob'    => $input['dob'],
+        ':gender' => $input['gender'],
+        ':bio'    => $input['bio'] ?? ''
+    ]);
+    $appId = $pdo->lastInsertId();
 
- 
+    // 2. Вставка языков (application_languages)
+    $langStmt = $pdo->prepare("
+        INSERT INTO application_languages (application_id, language_id)
+        VALUES (:app_id, (SELECT id FROM languages WHERE name = :lang))
+    ");
+    foreach ($input['languages'] as $lang) {
+        $langStmt->execute([':app_id' => $appId, ':lang' => $lang]);
+    }
 
-        // 3. Генерируем пароль для пользователя
-        $rawPassword = bin2hex(random_bytes(4)); // например, "a1b2c3d4"
-        $passwordHash = password_hash($rawPassword, PASSWORD_DEFAULT);
+    // 3. Генерация пароля
+    $rawPassword = bin2hex(random_bytes(4));
+    $passwordHash = password_hash($rawPassword, PASSWORD_DEFAULT);
 
-        // 4. Вставляем в users (поля из вашей таблицы)
-        // Обратите внимание: full_name – это ФИО, contract_agreed = 1
-        $stmtUser = $pdo->prepare("
-            INSERT INTO users (full_name, phone, email, birth_date, gender, biography, contract_agreed, created_at)
-            VALUES (:full_name, :phone, :email, :birth_date, :gender, :biography, 1, NOW())
-        ");
-        $stmtUser->execute([
-            ':full_name'  => $input['name'],
-            ':phone'      => $input['phone'],
-            ':email'      => $input['email'],
-            ':birth_date' => $input['dob'],
-            ':gender'     => $input['gender'],
-            ':biography'  => $input['bio'] ?? ''
-        ]);
-// 2. Сохраняем выбранные языки в application_languages
-        $linkLang = $pdo->prepare("
-            INSERT INTO user_languages (user_id, language_id)
-            VALUES (:aid, (SELECT id FROM programming_languages WHERE name = :lang))
-        ");
-        foreach ($input['languages'] as $lang) {
-            $linkLang->execute([':aid' => $appId, ':lang' => $lang]);
-        }
+    // 4. Вставка пользователя (связь с application)
+    $stmtUser = $pdo->prepare("
+        INSERT INTO users (email, password_hash, application_id, created_at)
+        VALUES (:email, :hash, :app_id, NOW())
+    ");
+    $stmtUser->execute([
+        ':email'   => $input['email'],
+        ':hash'    => $passwordHash,
+        ':app_id'  => $appId
+    ]);
 
-        // (Опционально) если в users есть поле password_hash – добавьте его, иначе уберите
-        // Если у вас в users нет поля password_hash – пропустите этот блок.
-        // Ниже – пример добавления, если колонка есть:
-        /*
-        $pdo->prepare("UPDATE users SET password_hash = ? WHERE email = ?")
-            ->execute([$passwordHash, $input['email']]);
-        */
+    $pdo->commit();
 
-        $pdo->commit();
+    // Сохраняем логин и пароль в cookies
+    setcookie('username', $input['email'], time()+3600, '/');
+    setcookie('password', $rawPassword, time()+3600, '/');
 
-        // Сохраняем логин (email) и пароль в cookies для показа пользователю
-        setcookie('username', $input['email'], time()+3600, '/');
-        setcookie('password', $rawPassword, time()+3600, '/');
-
-        if ($isAJAX) {
-            echo json_encode(['success' => true, 'redirect_url' => '/project/form.php']);
-            exit;
-        }
-        header('Location: form.php');
+    if ($isAJAX) {
+        echo json_encode(['success' => true, 'redirect_url' => '/project/form.php']);
         exit;
+    }
+    header('Location: form.php');
+    exit;
 
-   } catch (Exception $e) {
+} catch (Exception $e) {
     $pdo->rollBack();
     die("SQL Error: " . $e->getMessage());
 }

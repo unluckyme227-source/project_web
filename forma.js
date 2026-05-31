@@ -17,14 +17,22 @@ document.addEventListener("DOMContentLoaded", function() {
         return;
     }
 
-    // Функция добавления блоков ошибок (принимает форму)
+    // Функция добавления блоков ошибок
     const addErrors = (form) => {
         for (const [field, message] of Object.entries(fielderrors)) {
-            const input = form.querySelector(`[name="${field}"]`);
+            // Поле languages в форме называется languages[] (с квадратными скобками)
+            let input = form.querySelector(`[name="${field}"]`);
+            if (!input && field === 'languages') {
+                input = form.querySelector(`[name="languages[]"]`);
+            }
+            if (!input && field === 'contract') {
+                input = form.querySelector(`[name="contract"]`);
+            }
             if (!input) {
                 console.warn(`Поле с name="${field}" не найдено`);
                 continue;
             }
+
             const errorEl = document.createElement("p");
             errorEl.className = "error-message";
             errorEl.textContent = message;
@@ -41,7 +49,7 @@ document.addEventListener("DOMContentLoaded", function() {
     forma.addEventListener("submit", (e) => {
         e.preventDefault();
 
-        // Сброс ошибок
+        // Сброс предыдущих ошибок
         forma.querySelectorAll('.error').forEach(input => input.classList.remove('error'));
         forma.querySelectorAll('.error-message').forEach(el => el.style.display = 'none');
 
@@ -51,9 +59,20 @@ document.addEventListener("DOMContentLoaded", function() {
         if (validationResult) {
             showErrors(forma, validationResult);
         } else {
-            const formObject = Object.fromEntries(formData.entries());
-            formObject.languages = formData.getAll("languages");
-            formObject.contract = formData.get("contract") || null;
+            // Подготовка данных к отправке
+            const formObject = {};
+            for (let [key, value] of formData.entries()) {
+                if (key === 'languages[]') {
+                    if (!formObject.languages) formObject.languages = [];
+                    formObject.languages.push(value);
+                } else if (key === 'contract') {
+                    formObject.contract = value === 'on';
+                } else {
+                    formObject[key] = value;
+                }
+            }
+            // Если languages не выбран – будет пустой массив
+            if (!formObject.languages) formObject.languages = [];
 
             fetch(forma.action, {
                 method: forma.method,
@@ -66,6 +85,9 @@ document.addEventListener("DOMContentLoaded", function() {
             .then(data => {
                 if (data.redirect_url) {
                     window.location.href = data.redirect_url;
+                } else if (data.success === false) {
+                    // Если сервер вернул ошибки (например, дубликат email) – показываем
+                    alert("Ошибка: " + (data.message || "Не удалось сохранить заявку"));
                 }
             })
             .catch(err => console.error("Fetch error:", err));
@@ -73,9 +95,16 @@ document.addEventListener("DOMContentLoaded", function() {
     });
 });
 
+// Отображение ошибок под соответствующими полями
 const showErrors = (form, errors) => {
     for (const [field, message] of Object.entries(errors)) {
-        const input = form.querySelector(`[name="${field}"]`);
+        let input = form.querySelector(`[name="${field}"]`);
+        if (!input && field === 'languages') {
+            input = form.querySelector(`[name="languages[]"]`);
+        }
+        if (!input && field === 'contract') {
+            input = form.querySelector(`[name="contract"]`);
+        }
         const errorEl = form.querySelector(`.error-message[data-for="${field}"]`);
         if (input && errorEl) {
             input.classList.add('error');
@@ -86,38 +115,65 @@ const showErrors = (form, errors) => {
     }
 };
 
+// Валидация полей формы
 const validate = (data) => {
     const errors = {};
 
-    if (!data.get("name") || !/^[a-zA-Zа-яА-ЯёЁ]{1,}\s[a-zA-Zа-яА-ЯёЁ]{1,}\s[a-zA-Zа-яА-ЯёЁ]{1,}$/.test(data.get("name"))) {
+    // ФИО
+    const name = data.get("name");
+    if (!name) {
+        errors.name = "Name is required";
+    } else if (!/^[a-zA-Zа-яА-ЯёЁ]{1,}\s[a-zA-Zа-яА-ЯёЁ]{1,}\s[a-zA-Zа-яА-ЯёЁ]{1,}$/.test(name)) {
         errors.name = "Invalid name";
     }
 
-    if (!data.get("phone") || !/^\+[0-9]{1,29}$/.test(data.get("phone"))) {
+    // Телефон
+    const phone = data.get("phone");
+    if (!phone) {
+        errors.phone = "Tel is required";
+    } else if (!/^\+[0-9]{1,29}$/.test(phone)) {
         errors.phone = "Invalid phone";
     }
 
-    if (!data.get("email") || !/^[A-Za-z0-9._%+-]{1,30}@[A-Za-z0-9.-]{1,20}\.[A-Za-z]{1,10}$/.test(data.get("email"))) {
+    // Email
+    const email = data.get("email");
+    if (!email) {
+        errors.email = "Email is required";
+    } else if (!/^[A-Za-z0-9._%+-]{1,30}@[A-Za-z0-9.-]{1,20}\.[A-Za-z]{1,10}$/.test(email)) {
         errors.email = "Invalid email";
     }
 
-    if (!data.get("dob") || !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/.test(data.get("dob"))) {
+    // Дата рождения
+    const dob = data.get("dob");
+    if (!dob) {
+        errors.dob = "Date is required";
+    } else if (!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/.test(dob)) {
         errors.dob = "Invalid date";
+    } else {
+        // Можно добавить проверку возраста (например, 18 лет), но здесь не обязательно
     }
 
-    if (!["male", "female"].includes(data.get("gender"))) {
+    // Пол
+    const gender = data.get("gender");
+    if (!["male", "female"].includes(gender)) {
         errors.gender = "Invalid gender";
     }
 
-    if (data.getAll("languages")?.length === 0) {
+    // Языки (передаются как несколько values с ключом languages[])
+    const languages = data.getAll("languages[]");
+    if (languages.length === 0) {
         errors.languages = "Favourite langs are required";
     }
 
-    if (data.get("contract") !== "on") {
+    // Согласие
+    const contract = data.get("contract");
+    if (contract !== "on") {
         errors.contract = "Invalid contract checkbox";
     }
 
-    if (data.get("bio") && !/^[A-Za-zА-Яа-яЁё;,.:0-9\-!?""\s]{0,}$/.test(data.get("bio"))) {
+    // Биография (опционально)
+    const bio = data.get("bio");
+    if (bio && !/^[A-Za-zА-Яа-яЁё;,.:0-9\-!?""\s]{0,}$/.test(bio)) {
         errors.bio = "Invalid Bio";
     }
 
