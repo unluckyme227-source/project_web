@@ -9,71 +9,74 @@ const fielderrors = {
     bio: "Поле может содержать буквы (кириллица и латиница), цифры, пробелы и символы: \";,.:-!?\".",
     contract: "Для продолжения требуется подтверждение согласия с условиями — установите флажок."
 };
+
 document.addEventListener("DOMContentLoaded", function() {
     const forma = document.getElementById("forma");
-    addErrors(); // Создаём скрытые блоки для сообщений об ошибках
+    if (!forma) {
+        console.error("Форма с id='forma' не найдена");
+        return;
+    }
+
+    // Функция добавления блоков ошибок (принимает форму)
+    const addErrors = (form) => {
+        for (const [field, message] of Object.entries(fielderrors)) {
+            const input = form.querySelector(`[name="${field}"]`);
+            if (!input) {
+                console.warn(`Поле с name="${field}" не найдено`);
+                continue;
+            }
+            const errorEl = document.createElement("p");
+            errorEl.className = "error-message";
+            errorEl.textContent = message;
+            errorEl.dataset.for = field;
+            errorEl.style.color = "red";
+            errorEl.style.fontSize = "0.9rem";
+            errorEl.style.display = "none";
+            input.parentNode.insertBefore(errorEl, input);
+        }
+    };
+
+    addErrors(forma);
 
     forma.addEventListener("submit", (e) => {
-        e.preventDefault(); // Предотвращаем стандартную отправку формы
-        console.log(e)
-        // Сброс предыдущих ошибок
+        e.preventDefault();
+
+        // Сброс ошибок
         forma.querySelectorAll('.error').forEach(input => input.classList.remove('error'));
         forma.querySelectorAll('.error-message').forEach(el => el.style.display = 'none');
 
-        const formData = new FormData(e.target);
-        const validationResult = validate(formData); // Проверка данных
+        const formData = new FormData(forma);
+        const validationResult = validate(formData);
 
         if (validationResult) {
-            showErrors(validationResult); // Показываем ошибки, если есть
+            showErrors(forma, validationResult);
         } else {
-            // Подготовка данных к отправке
             const formObject = Object.fromEntries(formData.entries());
             formObject.languages = formData.getAll("languages");
             formObject.contract = formData.get("contract") || null;
 
-            // Отправка данных через fetch
-            fetch(e.target.action, {
-                method: e.target.method,
+            fetch(forma.action, {
+                method: forma.method,
                 headers: {
                     "Content-Type": "application/json"
                 },
                 body: JSON.stringify(formObject),
-            }).then(res => res.json())
-              .then(data => {
-                  if (data.redirect_url) {
-                      window.location.href = data.redirect_url; // Переход по редиректу
-                  }
-              })
-              .catch(err => console.error(err));
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.redirect_url) {
+                    window.location.href = data.redirect_url;
+                }
+            })
+            .catch(err => console.error("Fetch error:", err));
         }
     });
 });
 
-// Создаёт элементы для отображения ошибок под полями формы
-const addErrors = () => {
-    for (const [field, message] of Object.entries(fielderrors)) {
-        const input = forma.querySelector(`[name="${field}"]`);
-        if (!input) {
-            console.warn(`Поле с name="${field}" не найдено`);
-            continue;
-        }
-
-        const errorEl = document.createElement("p");
-        errorEl.className = "error-message";
-        errorEl.textContent = fielderrors[field];
-        errorEl.dataset.for = field;
-        errorEl.style.color = "red";
-        errorEl.style.fontSize = "1rem";
-        errorEl.style.display = "none";
-        input.parentNode.insertBefore(errorEl, input); // Вставка ошибки перед полем
-    }
-};
-
-// Отображает ошибки под соответствующими полями
-const showErrors = (errors) => {
+const showErrors = (form, errors) => {
     for (const [field, message] of Object.entries(errors)) {
-        const input = forma.querySelector(`[name="${field}"]`);
-        const errorEl = forma.querySelector(`.error-message[data-for="${field}"]`);
+        const input = form.querySelector(`[name="${field}"]`);
+        const errorEl = form.querySelector(`.error-message[data-for="${field}"]`);
         if (input && errorEl) {
             input.classList.add('error');
             errorEl.style.display = 'block';
@@ -83,71 +86,39 @@ const showErrors = (errors) => {
     }
 };
 
-// Выполняет проверку полей формы
 const validate = (data) => {
     const errors = {};
 
-    // Проверка ФИО
-    if (data.get("name")) {
-        const fioRegex = /^[a-zA-Zа-яА-ЯёЁ]{1,}\s[a-zA-Zа-яА-ЯёЁ]{1,}\s[a-zA-Zа-яА-ЯёЁ]{1,}$/;
-        if (!fioRegex.test(data.get("name"))) {
-            errors.name = "Invalid name";
-        }
-    } else {
-        errors.name = "Name is required";
+    if (!data.get("name") || !/^[a-zA-Zа-яА-ЯёЁ]{1,}\s[a-zA-Zа-яА-ЯёЁ]{1,}\s[a-zA-Zа-яА-ЯёЁ]{1,}$/.test(data.get("name"))) {
+        errors.name = "Invalid name";
     }
 
-    // Проверка телефона
-    if (data.get("phone")) {
-        const telRegex = /^\+[0-9]{1,29}$/;
-        if (!telRegex.test(data.get("phone"))) {
-            errors.phone = "Invalid phone";
-        }
-    } else {
-        errors.phone = "Tel is required";
+    if (!data.get("phone") || !/^\+[0-9]{1,29}$/.test(data.get("phone"))) {
+        errors.phone = "Invalid phone";
     }
 
-    // Проверка email
-    if (data.get("email")) {
-        const emailRegex = /^[A-Za-z0-9._%+-]{1,30}@[A-Za-z0-9.-]{1,20}\.[A-Za-z]{1,10}$/;
-        if (!emailRegex.test(data.get("email"))) {
-            errors.email = "Invalid email";
-        }
-    } else {
-        errors.email = "Email is required";
+    if (!data.get("email") || !/^[A-Za-z0-9._%+-]{1,30}@[A-Za-z0-9.-]{1,20}\.[A-Za-z]{1,10}$/.test(data.get("email"))) {
+        errors.email = "Invalid email";
     }
 
-    // Проверка даты рождения
-    if (data.get("dob")) {
-        const dateRegex = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
-        if (!dateRegex.test(data.get("dob"))) {
-            errors.dob = "Invalid date";
-        }
-    } else {
-        errors.dob = "Date is required";
+    if (!data.get("dob") || !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/.test(data.get("dob"))) {
+        errors.dob = "Invalid date";
     }
 
-    // Проверка пола
     if (!["male", "female"].includes(data.get("gender"))) {
         errors.gender = "Invalid gender";
     }
 
-    // Проверка соглашения
-    if (data.get("contract") !== "on") {
-        errors.contract = "Invalid contract checkbox";
-    }
-
-    // Проверка языков
     if (data.getAll("languages")?.length === 0) {
         errors.languages = "Favourite langs are required";
     }
 
-    // Проверка биографии
-    if (data.get("bio")) {
-        const bioRegex = /^[A-Za-zА-Яа-яЁё;,.:0-9\-!?""\s]{0,}$/;
-        if (!bioRegex.test(data.get("bio"))) {
-            errors.bio = "Invalid Bio";
-        }
+    if (data.get("contract") !== "on") {
+        errors.contract = "Invalid contract checkbox";
+    }
+
+    if (data.get("bio") && !/^[A-Za-zА-Яа-яЁё;,.:0-9\-!?""\s]{0,}$/.test(data.get("bio"))) {
+        errors.bio = "Invalid Bio";
     }
 
     return Object.keys(errors).length === 0 ? null : errors;

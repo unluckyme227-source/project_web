@@ -1552,12 +1552,11 @@ setcookie('contract',   '', time() - 3600, '/');
             </form>
 
             <!-- Кнопка для перехода на страницу входа -->
-            <form class="form-container" action="login.php" method="get">
-                Уже есть профиль?
-                <div class="form-group" id="edit-actions">
-                    <button class="btn" type="submit">Войти</button>
-                </div>
-            </form>
+            <div style="margin-top: 15px; text-align: center;">
+    <a href="admin/login.php" class="btn" style="background: #f14d34; color: white; text-decoration: none; display: inline-block; padding: 8px 15px; border-radius: 5px;">
+        🔐 Админ панель
+    </a>
+</div>
 
         <!-- Если пользователь уже авторизован — показываем приветствие и кнопки -->
         <?php else: ?>
